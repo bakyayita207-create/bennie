@@ -259,6 +259,66 @@ test("Group chats & denormalized messages enforce membership, voice notes, and M
       updatedAt: now,
     })
   );
+
+  // Real-time typing indicators: members can set & list their own typing doc; non-members & spoofing rejected
+  await assertSucceeds(
+    bobDb.collection("chats").doc("grp_1").collection("typing").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Bob",
+      typing: true,
+      expiresAtMs: Date.now() + 7000,
+      memberUids: [ALICE_UID, BOB_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("chats").doc("grp_1").collection("typing").doc(BOB_UID).update({
+      displayName: "Bob",
+      typing: false,
+      expiresAtMs: 0,
+      memberUids: [ALICE_UID, BOB_UID],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("chats").doc("grp_1").collection("typing")
+      .where("memberUids", "array-contains", ALICE_UID).get()
+  );
+  // Cannot spoof another member's typing doc
+  await assertFails(
+    bobDb.collection("chats").doc("grp_1").collection("typing").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      typing: true,
+      expiresAtMs: Date.now() + 7000,
+      memberUids: [ALICE_UID, BOB_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  // Non-member Charlie cannot read or write typing status
+  await assertFails(
+    charlieDb.collection("chats").doc("grp_1").collection("typing").get()
+  );
+  await assertFails(
+    charlieDb.collection("chats").doc("grp_1").collection("typing").doc(BOB_UID).get()
+  );
+  await assertFails(
+    charlieDb.collection("chats").doc("grp_1").collection("typing")
+      .where("memberUids", "array-contains", BOB_UID).get()
+  );
+  await assertFails(
+    charlieDb.collection("chats").doc("grp_1").collection("typing").doc(CHARLIE_UID).set({
+      userId: CHARLIE_UID,
+      displayName: "Charlie",
+      typing: true,
+      expiresAtMs: Date.now() + 7000,
+      memberUids: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
 });
 
 test("Communities & Stories allow discovery/viewing while protecting ownership", async () => {

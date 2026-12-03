@@ -138,6 +138,7 @@ fun ChatDetailScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val messagesState by viewModel.activeMessagesState.collectAsStateWithLifecycle()
+    val typingIndicatorsState by viewModel.activeTypingIndicatorsState.collectAsStateWithLifecycle()
     val aiState by viewModel.aiState.collectAsStateWithLifecycle()
     val privateInfoState by viewModel.privateInfoState.collectAsStateWithLifecycle()
     val contactsState by viewModel.contactsState.collectAsStateWithLifecycle()
@@ -157,20 +158,24 @@ fun ChatDetailScreen(
     var statusNotice by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(chat.id) {
+        val chatId = chat.id
+        val memberUids = chat.memberUids
         onDispose {
             voiceRecorder.cancel()
             voicePlayer.stop()
-            viewModel.setTyping(chat, false)
+            viewModel.setTyping(chatId, memberUids, false)
         }
     }
 
     LaunchedEffect(chat.id, draftText) {
         if (draftText.isNotBlank()) {
-            viewModel.setTyping(chat, true)
-            delay(4000L)
-            viewModel.setTyping(chat, false)
+            viewModel.setTyping(chat.id, chat.memberUids, true)
+            delay(3_000L)
+            viewModel.setTyping(chat.id, chat.memberUids, true)
+            delay(3_500L)
+            viewModel.setTyping(chat.id, chat.memberUids, false)
         } else {
-            viewModel.setTyping(chat, false)
+            viewModel.setTyping(chat.id, chat.memberUids, false)
         }
     }
 
@@ -274,20 +279,59 @@ fun ChatDetailScreen(
         (myPublicProfile?.readReceiptsEnabled != false) &&
         (otherDirectUser?.readReceiptsEnabled != false)
 
-    val displayTitle = savedContact?.name ?: otherDirectUser?.displayName ?: chat.title
-    val otherTyping = chat.typingUids.filter { it != viewModel.currentUserId }
-    val subtitle = when {
-        otherTyping.isNotEmpty() -> {
-            if (chat.chatType == ChatType.GROUP.name) {
-                val typer = otherTyping.firstOrNull()?.let { uid ->
-                    users.firstOrNull { it.userId == uid }?.displayName
-                }
-                if (!typer.isNullOrBlank()) "$typer is typing…" else "typing…"
-            } else {
-                "typing…"
+    val rawTypingIndicators = (typingIndicatorsState as? UiState.Success)?.data.orEmpty()
+    val hasPossibleRemoteTypers = rawTypingIndicators.isNotEmpty() ||
+        chat.typingUids.any { it != viewModel.currentUserId }
+    var nowTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(hasPossibleRemoteTypers, rawTypingIndicators) {
+        if (hasPossibleRemoteTypers) {
+            nowTickMs = System.currentTimeMillis()
+            while (true) {
+                delay(1_500L)
+                nowTickMs = System.currentTimeMillis()
             }
         }
-        chat.chatType == ChatType.GROUP.name -> {
+    }
+
+    val activeTyperNames = remember(
+        rawTypingIndicators,
+        chat.typingUids,
+        nowTickMs,
+        users,
+        savedContacts,
+        viewModel.currentUserId
+    ) {
+        val expiredSubUids = rawTypingIndicators
+            .filter { it.expiresAtMs in 1..nowTickMs }
+            .map { it.userId }
+            .toSet()
+
+        val activeFromSub = rawTypingIndicators.filter { indicator ->
+            indicator.typing &&
+                indicator.userId.isNotBlank() &&
+                indicator.userId != viewModel.currentUserId &&
+                (indicator.expiresAtMs == 0L || indicator.expiresAtMs > nowTickMs)
+        }
+        val subByUid = activeFromSub.associateBy { it.userId }
+
+        val activeUids = (activeFromSub.map { it.userId } +
+            chat.typingUids.filter { uid ->
+                uid != viewModel.currentUserId && uid !in expiredSubUids
+            }).distinct()
+
+        activeUids.map { uid ->
+            savedContacts.firstOrNull { it.matchedUserId == uid }?.name
+                ?: users.firstOrNull { it.userId == uid }?.displayName
+                ?: subByUid[uid]?.displayName
+                ?: "Someone"
+        }
+    }
+
+    val displayTitle = savedContact?.name ?: otherDirectUser?.displayName ?: chat.title
+    val isGroupChat = chat.chatType == ChatType.GROUP.name
+    val subtitle = when {
+        activeTyperNames.isNotEmpty() -> formatTypingLabel(activeTyperNames, isGroup = isGroupChat)
+        isGroupChat -> {
             buildString {
                 if (!chat.channelCategory.isNullOrBlank()) {
                     append("${chat.channelCategory} channel • ${chat.memberUids.size} followers")
@@ -306,9 +350,10 @@ fun ChatDetailScreen(
 
     val listState = rememberLazyListState()
     val messages = (messagesState as? UiState.Success)?.data.orEmpty()
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(messages.size, activeTyperNames.isNotEmpty()) {
+        val totalItems = messages.size + if (activeTyperNames.isNotEmpty()) 1 else 0
+        if (totalItems > 0) {
+            listState.animateScrollToItem(totalItems - 1)
         }
     }
 
@@ -357,7 +402,7 @@ fun ChatDetailScreen(
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (otherTyping.isNotEmpty() || (showPeerLastSeen && otherDirectUser?.online == true && !isPeerBlocked)) {
+                                color = if (activeTyperNames.isNotEmpty() || (showPeerLastSeen && otherDirectUser?.online == true && !isPeerBlocked)) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -803,6 +848,20 @@ fun ChatDetailScreen(
                                 )
                             }
                         }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = activeTyperNames.isNotEmpty()
+                            ) {
+                                TypingIndicatorBubble(
+                                    typerNames = activeTyperNames,
+                                    isGroup = isGroupChat
+                                )
+                            }
+                        }
                     } else {
                         LazyColumn(
                             state = listState,
@@ -844,6 +903,14 @@ fun ChatDetailScreen(
                                         null
                                     }
                                 )
+                            }
+                            if (activeTyperNames.isNotEmpty()) {
+                                item(key = "typing_indicator") {
+                                    TypingIndicatorBubble(
+                                        typerNames = activeTyperNames,
+                                        isGroup = isGroupChat
+                                    )
+                                }
                             }
                         }
                     }

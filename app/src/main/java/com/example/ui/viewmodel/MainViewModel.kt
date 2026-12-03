@@ -25,6 +25,7 @@ import com.example.data.model.PublicUserProfile
 import com.example.data.model.StoryKind
 import com.example.data.model.StoryPost
 import com.example.data.model.StoryVisibility
+import com.example.data.model.TypingIndicator
 import com.example.data.model.UserContact
 import com.example.data.model.UserNote
 import com.example.data.repository.ChatRepository
@@ -132,6 +133,31 @@ class MainViewModel(
                 initialValue = UiState.Loading
             )
 
+    val activeTypingIndicatorsState: StateFlow<UiState<List<TypingIndicator>>> =
+        _selectedChatId
+            .flatMapLatest { chatId ->
+                if (chatId.isNullOrBlank()) {
+                    flowOf(UiState.Success(emptyList()))
+                } else {
+                    chatRepository.observeTypingIndicators(chatId)
+                        .map<List<TypingIndicator>, UiState<List<TypingIndicator>>> { UiState.Success(it) }
+                        .catch { error ->
+                            val firestoreError = generateSequence(error) { it.cause }
+                                .filterIsInstance<FirebaseFirestoreException>()
+                                .firstOrNull()
+                            if (firestoreError == null && error is CancellationException) throw error
+                            val rootError = firestoreError ?: error
+                            Log.w(TAG, "Error observing typing indicators for $chatId", rootError)
+                            emit(UiState.Error(rootError.localizedMessage ?: "Failed to load typing indicators"))
+                        }
+                }
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = UiState.Success(emptyList())
+            )
+
     private val _aiState = MutableStateFlow<AiResponseState>(AiResponseState.Idle)
     val aiState: StateFlow<AiResponseState> = _aiState.asStateFlow()
 
@@ -206,11 +232,18 @@ class MainViewModel(
     val isAppUnlocked: StateFlow<Boolean> = _isAppUnlocked.asStateFlow()
 
     private var lastBackgroundedAtMs: Long = 0L
+    private var activeTypingTarget: Pair<String, List<String>>? = null
+    private var lastTypingSentAtMs: Long = 0L
+    private var lastTypingFlag: Boolean = false
 
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents = _toastEvents.asSharedFlow()
 
     fun selectChat(chatId: String?) {
+        val prevTarget = activeTypingTarget
+        if (prevTarget != null && prevTarget.first != chatId) {
+            clearTypingTarget(prevTarget)
+        }
         _selectedChatId.value = chatId
     }
 
@@ -737,9 +770,50 @@ class MainViewModel(
     }
 
     fun setTyping(chat: ChatRoom, isTyping: Boolean) {
+        setTyping(chat.id, chat.memberUids, isTyping)
+    }
+
+    fun setTyping(chatId: String, memberUids: List<String>, isTyping: Boolean) {
         val effectiveTyping = if (isGhostModeActiveNow()) false else isTyping
+        val now = System.currentTimeMillis()
+        if (effectiveTyping) {
+            val sameChat = activeTypingTarget?.first == chatId
+            if (sameChat && lastTypingFlag && (now - lastTypingSentAtMs) < TYPING_HEARTBEAT_THROTTLE_MS) {
+                return
+            }
+            activeTypingTarget = chatId to memberUids
+            lastTypingFlag = true
+            lastTypingSentAtMs = now
+        } else {
+            val hadActiveForChat = activeTypingTarget?.first == chatId && lastTypingFlag
+            if (!hadActiveForChat) {
+                return
+            }
+            activeTypingTarget = null
+            lastTypingFlag = false
+            lastTypingSentAtMs = 0L
+        }
         viewModelScope.launch {
-            chatRepository.setTyping(chat, effectiveTyping)
+            chatRepository.setTyping(
+                chatId = chatId,
+                memberUids = memberUids,
+                displayName = currentUserName,
+                isTyping = effectiveTyping
+            )
+        }
+    }
+
+    private fun clearTypingTarget(target: Pair<String, List<String>>) {
+        activeTypingTarget = null
+        lastTypingFlag = false
+        lastTypingSentAtMs = 0L
+        viewModelScope.launch {
+            chatRepository.setTyping(
+                chatId = target.first,
+                memberUids = target.second,
+                displayName = currentUserName,
+                isTyping = false
+            )
         }
     }
 
@@ -782,6 +856,9 @@ class MainViewModel(
         if (enabled && !isPremiumActiveNow()) {
             _toastEvents.tryEmit("Ghost Mode is a GoldenBat feature. Start your 1-Month Free Trial!")
             return
+        }
+        if (enabled) {
+            activeTypingTarget?.let { clearTypingTarget(it) }
         }
         viewModelScope.launch {
             chatRepository.updateGhostMode(enabled)
@@ -1050,6 +1127,7 @@ class MainViewModel(
 
     fun onAppBackgrounded() {
         lastBackgroundedAtMs = System.currentTimeMillis()
+        activeTypingTarget?.let { clearTypingTarget(it) }
     }
 
     fun onAppResumed() {
@@ -1072,5 +1150,6 @@ class MainViewModel(
     private companion object {
         const val TAG = "MainViewModel"
         const val STOP_TIMEOUT_MILLIS = 5000L
+        const val TYPING_HEARTBEAT_THROTTLE_MS = 2200L
     }
 }

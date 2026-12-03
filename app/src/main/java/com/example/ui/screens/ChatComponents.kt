@@ -1,10 +1,17 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -32,8 +39,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -41,6 +50,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -51,11 +61,15 @@ import com.example.data.model.UserContact
 import com.example.ui.theme.GoldenBatBrightGold
 import com.example.ui.theme.GoldenBatDeepObsidian
 import com.example.ui.theme.GoldenBatGold
+import com.example.ui.theme.IncomingBubbleDark
+import com.example.ui.theme.IncomingBubbleLight
 import com.example.ui.theme.StoryCloseFriendsStar
 import com.google.firebase.Timestamp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 fun GoldenBatBadge(
@@ -314,6 +328,93 @@ fun VoiceNoteBubbleContent(
             style = MaterialTheme.typography.labelMedium,
             color = textColor.copy(alpha = 0.8f)
         )
+    }
+}
+
+@Composable
+fun TypingIndicatorBubble(
+    typerNames: List<String>,
+    isGroup: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (typerNames.isEmpty()) return
+    val dark = isSystemInDarkTheme()
+    val bubbleColor = if (dark) IncomingBubbleDark else IncomingBubbleLight
+    val dotColor = MaterialTheme.colorScheme.primary
+    val transition = rememberInfiniteTransition(label = "typing_indicator")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "typing_phase"
+    )
+
+    val label = formatTypingLabel(typerNames = typerNames, isGroup = isGroup)
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Start
+    ) {
+        Surface(
+            color = bubbleColor,
+            tonalElevation = 1.dp,
+            shape = RoundedCornerShape(
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomStart = 4.dp,
+                bottomEnd = 18.dp
+            ),
+            modifier = Modifier.testTag("chat_typing_indicator_bubble")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(3) { index ->
+                        val wave = sin(phase - index * 0.9f).coerceAtLeast(0f)
+                        val offsetY = (-4f * wave).dp
+                        val alpha = 0.35f + 0.65f * wave
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .offset(y = offsetY)
+                                .alpha(alpha)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+fun formatTypingLabel(typerNames: List<String>, isGroup: Boolean): String {
+    val clean = typerNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (clean.isEmpty()) return "typing…"
+    if (!isGroup && clean.size == 1) {
+        return "${clean.first()} is typing…"
+    }
+    return when (clean.size) {
+        1 -> "${clean[0]} is typing…"
+        2 -> "${clean[0]} & ${clean[1]} are typing…"
+        else -> "${clean[0]}, ${clean[1]} & ${clean.size - 2} more are typing…"
     }
 }
 

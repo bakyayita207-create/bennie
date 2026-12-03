@@ -24,6 +24,7 @@ import com.example.data.model.PublicUserProfile
 import com.example.data.model.StoryKind
 import com.example.data.model.StoryPost
 import com.example.data.model.StoryVisibility
+import com.example.data.model.TypingIndicator
 import com.example.data.model.UserContact
 import com.example.data.model.UserNote
 import com.google.firebase.Firebase
@@ -162,6 +163,32 @@ class ChatRepository(
                         val exp = msg.expiresAtMs
                         exp == null || exp <= 0L || exp > now
                     }.sortedBy { it.createdAt ?: Timestamp.now() }
+                }
+                .logFirestoreErrors(uid, OperationType.LIST, path)
+        )
+    }
+
+    fun observeTypingIndicators(chatId: String): Flow<List<TypingIndicator>> = flow {
+        val uid = requireUserId()
+        require(chatId.isNotBlank()) { "Chat ID must not be blank" }
+        val path = "chats/$chatId/typing"
+        emitAll(
+            db.collection("chats")
+                .document(chatId)
+                .collection("typing")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    val now = System.currentTimeMillis()
+                    snap.toObjects(
+                        TypingIndicator::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).filter { indicator ->
+                        indicator.typing &&
+                            indicator.userId.isNotBlank() &&
+                            indicator.userId != uid &&
+                            (indicator.expiresAtMs == 0L || indicator.expiresAtMs > now)
+                    }.sortedBy { it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
                 }
                 .logFirestoreErrors(uid, OperationType.LIST, path)
         )
@@ -919,19 +946,70 @@ class ChatRepository(
     }
 
     suspend fun setTyping(chat: ChatRoom, isTyping: Boolean) {
+        val myName = auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Member"
+        setTyping(
+            chatId = chat.id,
+            memberUids = chat.memberUids,
+            displayName = myName,
+            isTyping = isTyping
+        )
+    }
+
+    suspend fun setTyping(
+        chatId: String,
+        memberUids: List<String>,
+        displayName: String,
+        isTyping: Boolean,
+        ttlMs: Long = TYPING_TTL_MS
+    ) {
         val uid = auth.currentUser?.uid ?: return
-        if (uid !in chat.memberUids) return
-        val currentlyTyping = uid in chat.typingUids
-        if (currentlyTyping == isTyping) return
-        val updated = if (isTyping) {
-            (chat.typingUids + uid).distinct().take(50)
+        if (chatId.isBlank() || uid !in memberUids) return
+        val safeMembers = memberUids.distinct().take(50)
+        val safeName = displayName.trim().ifBlank { "Member" }.take(60)
+        val expiresAtMs = if (isTyping) {
+            System.currentTimeMillis() + ttlMs.coerceAtLeast(3_000L)
         } else {
-            chat.typingUids.filterNot { it == uid }
+            0L
         }
+        val typingRef = db.collection("chats").document(chatId).collection("typing").document(uid)
         try {
-            db.collection("chats").document(chat.id).update(
+            try {
+                typingRef.update(
+                    mapOf(
+                        "displayName" to safeName,
+                        "typing" to isTyping,
+                        "expiresAtMs" to expiresAtMs,
+                        "memberUids" to safeMembers,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code == FirebaseFirestoreException.Code.NOT_FOUND && isTyping) {
+                    typingRef.set(
+                        mapOf(
+                            "userId" to uid,
+                            "displayName" to safeName,
+                            "typing" to true,
+                            "expiresAtMs" to expiresAtMs,
+                            "memberUids" to safeMembers,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    throw e
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+
+        try {
+            val arrayOp = if (isTyping) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid)
+            db.collection("chats").document(chatId).update(
                 mapOf(
-                    "typingUids" to updated,
+                    "typingUids" to arrayOp,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -1027,17 +1105,31 @@ class ChatRepository(
                 }
             }.take(300)
 
-            val updatedTyping = chat.typingUids.filterNot { it == uid }
             db.collection("chats").document(chat.id).update(
                 mapOf(
                     "lastMessageText" to preview,
                     "lastMessageSenderName" to safeSenderName,
                     "lastMessageKind" to kind.name,
                     "lastMessageAt" to FieldValue.serverTimestamp(),
-                    "typingUids" to updatedTyping,
+                    "typingUids" to FieldValue.arrayRemove(uid),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+
+            try {
+                db.collection("chats").document(chat.id)
+                    .collection("typing").document(uid)
+                    .update(
+                        mapOf(
+                            "typing" to false,
+                            "expiresAtMs" to 0L,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
 
             Result.success(msgRef.id)
         } catch (e: CancellationException) {
@@ -1388,5 +1480,6 @@ class ChatRepository(
 
     companion object {
         const val MR_BENNIE_CALL_ID = "mr_bennie_ai"
+        const val TYPING_TTL_MS = 7_000L
     }
 }

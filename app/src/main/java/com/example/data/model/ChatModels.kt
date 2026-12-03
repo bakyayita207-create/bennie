@@ -335,6 +335,19 @@ data class ChatMessage(
 
 @Keep
 @IgnoreExtraProperties
+data class TypingIndicator(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val typing: Boolean = false,
+    val expiresAtMs: Long = 0L,
+    val memberUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class Community(
     @DocumentId val id: String = "",
     val name: String = "",

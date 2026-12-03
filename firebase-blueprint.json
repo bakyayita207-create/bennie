@@ -130,6 +130,21 @@
       },
       "required": ["chatId", "senderId", "senderName", "messageKind", "text", "memberUids", "createdAt", "updatedAt"]
     },
+    "TypingIndicator": {
+      "title": "TypingIndicator",
+      "description": "Real-time per-user typing status document inside a chat room with TTL expiration.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "typing": { "type": "boolean" },
+        "expiresAtMs": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "typing", "expiresAtMs", "memberUids", "createdAt", "updatedAt"]
+    },
     "Community": {
       "title": "Community",
       "description": "Community hub containing an announcement channel and linked sub-groups.",
@@ -232,6 +247,10 @@
     "/chats/{chatId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Messages and voice notes within a chat room."
+    },
+    "/chats/{chatId}/typing/{userId}": {
+      "schema": { "$ref": "#/entities/TypingIndicator" },
+      "description": "Real-time active typing indicator status per chat participant."
     },
     "/communities/{communityId}": {
       "schema": { "$ref": "#/entities/Community" },
