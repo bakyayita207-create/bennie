@@ -1,0 +1,253 @@
+{
+  "entities": {
+    "PublicUserProfile": {
+      "title": "PublicUserProfile",
+      "description": "Public discoverable profile and privacy preferences for BennieChat users (excludes raw phone/email PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "about": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "discoverable": { "type": "boolean" },
+        "online": { "type": "boolean" },
+        "phoneLinked": { "type": "boolean" },
+        "lastSeenVisibility": { "type": "string", "enum": ["EVERYONE", "CONTACTS", "NOBODY"] },
+        "profilePhotoVisibility": { "type": "string", "enum": ["EVERYONE", "CONTACTS", "NOBODY"] },
+        "aboutVisibility": { "type": "string", "enum": ["EVERYONE", "CONTACTS", "NOBODY"] },
+        "readReceiptsEnabled": { "type": "boolean" },
+        "goldenBatBadge": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "discoverable", "online", "lastSeenAt", "createdAt", "updatedAt"]
+    },
+    "PrivateUserInfo": {
+      "title": "PrivateUserInfo",
+      "description": "Owner-only PII and security settings containing email, phone number, blocked UIDs, and app lock PIN hash.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "phoneHash": { "type": "string" },
+        "appLockEnabled": { "type": "boolean" },
+        "appPinHash": { "type": "string" },
+        "appLockTimeoutSec": { "type": "integer" },
+        "blockedUids": { "type": "array" },
+        "closeFriendUids": { "type": "array" },
+        "storyVisibility": { "type": "string", "enum": ["EVERYONE", "CONTACTS"] },
+        "premiumPlan": { "type": "string", "enum": ["FREE", "TRIAL_1M", "MONTHLY_10", "QUARTER_50", "YEARLY_150"] },
+        "premiumExpiresAtMs": { "type": "integer" },
+        "trialClaimed": { "type": "boolean" },
+        "ghostModeEnabled": { "type": "boolean" },
+        "selectedTheme": { "type": "string", "enum": ["CLASSIC_BW", "SLATE_FREE", "ROYAL_ICE_FREE", "GOLDEN_BAT", "CRIMSON_ECLIPSE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "createdAt", "updatedAt"]
+    },
+    "PhoneDirectoryEntry": {
+      "title": "PhoneDirectoryEntry",
+      "description": "Hashed phone-to-user lookup entry (get-only, no listing) so contacts can find registered users without exposing raw phone numbers.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserContact": {
+      "title": "UserContact",
+      "description": "Personal contact saved by a user with phone number and optional matched BennieChat UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "phoneHash": { "type": "string" },
+        "matchedUserId": { "type": "string" },
+        "matchedPhotoUrl": { "type": "string" },
+        "registered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "phoneNumber", "phoneHash", "registered", "createdAt", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Direct message or group chat room (optionally linked to a community).",
+      "type": "object",
+      "properties": {
+        "chatType": { "type": "string", "enum": ["DIRECT", "GROUP"] },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "avatarEmoji": { "type": "string" },
+        "communityId": { "type": "string" },
+        "publicGroup": { "type": "boolean" },
+        "announcementOnly": { "type": "boolean" },
+        "aiEnabled": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "adminUids": { "type": "array" },
+        "typingUids": { "type": "array" },
+        "disappearingHours": { "type": "integer" },
+        "channelCategory": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageSenderName": { "type": "string" },
+        "lastMessageKind": { "type": "string" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatType", "title", "publicGroup", "announcementOnly", "aiEnabled", "createdBy", "memberUids", "adminUids", "lastMessageAt", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time text, voice note, image, call event, or Mr. Bennie AI response inside a chat.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "messageKind": { "type": "string", "enum": ["TEXT", "VOICE_NOTE", "IMAGE", "AI_BENNIE", "CALL_EVENT"] },
+        "text": { "type": "string" },
+        "audioBase64": { "type": "string" },
+        "audioDurationMs": { "type": "integer" },
+        "waveformPeaks": { "type": "array" },
+        "imageBase64": { "type": "string" },
+        "replyToMessageId": { "type": "string" },
+        "replyToSenderName": { "type": "string" },
+        "replyToPreview": { "type": "string" },
+        "expiresAtMs": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "senderId", "senderName", "messageKind", "text", "memberUids", "createdAt", "updatedAt"]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "Community hub containing an announcement channel and linked sub-groups.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "iconEmoji": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "announcementChatId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "discoverable": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "iconEmoji", "ownerId", "announcementChatId", "memberUids", "discoverable", "createdAt", "updatedAt"]
+    },
+    "StoryPost": {
+      "title": "StoryPost",
+      "description": "24-hour status story with text, photo, or video clip, audience scope, and likes.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorPhotoUrl": { "type": "string" },
+        "storyKind": { "type": "string", "enum": ["TEXT", "IMAGE", "VIDEO"] },
+        "caption": { "type": "string" },
+        "backgroundHex": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "videoBase64": { "type": "string" },
+        "audience": { "type": "string", "enum": ["EVERYONE", "CLOSE_FRIENDS"] },
+        "allowedViewerUids": { "type": "array" },
+        "likedByUids": { "type": "array" },
+        "expiresAtMs": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "viewerUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "storyKind", "caption", "backgroundHex", "active", "viewerUids", "createdAt", "updatedAt"]
+    },
+    "UserNote": {
+      "title": "UserNote",
+      "description": "24-hour short status note displayed on top of the DM list.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorPhotoUrl": { "type": "string" },
+        "text": { "type": "string" },
+        "emoji": { "type": "string" },
+        "audience": { "type": "string", "enum": ["EVERYONE", "CLOSE_FRIENDS"] },
+        "allowedViewerUids": { "type": "array" },
+        "expiresAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "text", "audience", "expiresAtMs", "createdAt", "updatedAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "Audio/video call signaling record and call history entry.",
+      "type": "object",
+      "properties": {
+        "callerId": { "type": "string" },
+        "callerName": { "type": "string" },
+        "calleeId": { "type": "string" },
+        "calleeName": { "type": "string" },
+        "chatId": { "type": "string" },
+        "callType": { "type": "string", "enum": ["AUDIO", "VIDEO"] },
+        "status": { "type": "string", "enum": ["RINGING", "CONNECTED", "ENDED", "DECLINED"] },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["callerId", "callerName", "calleeId", "calleeName", "callType", "status", "participantUids", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users_public/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUserProfile" },
+      "description": "Public discoverable profiles and privacy visibility flags."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUserInfo" },
+      "description": "Private owner-only user PII, phone number, blocked contacts, and app lock PIN hash."
+    },
+    "/users_private/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/UserContact" },
+      "description": "Owner-only saved phone contacts."
+    },
+    "/phone_directory/{phoneHash}": {
+      "schema": { "$ref": "#/entities/PhoneDirectoryEntry" },
+      "description": "Exact-match get-only hashed phone lookup for matching contacts."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "1:1 and group chat rooms."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages and voice notes within a chat room."
+    },
+    "/communities/{communityId}": {
+      "schema": { "$ref": "#/entities/Community" },
+      "description": "Communities linking announcement channels and groups."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/StoryPost" },
+      "description": "Active user stories."
+    },
+    "/notes/{userId}": {
+      "schema": { "$ref": "#/entities/UserNote" },
+      "description": "24-hour user status notes displayed above DM list."
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSession" },
+      "description": "Audio/video call signaling and logs."
+    }
+  }
+}

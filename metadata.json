@@ -1,0 +1,6 @@
+{
+  "name": "BatBuk",
+  "description": "Real-time messaging app with 1:1 & group chats, notes, channels, voice notes with waveforms, 24h photo/video stories, close friends, audio/video calls, and Mr. Bennie AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
